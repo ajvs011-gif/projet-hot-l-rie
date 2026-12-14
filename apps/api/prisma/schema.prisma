@@ -1,0 +1,1353 @@
+// =============================================================================
+// HOTEL MANAGEMENT SYSTEM — Schéma Prisma (MySQL)
+// Version 1.1 — ajout : pavillons, espaces réservables, événements, boutique
+//
+// Conventions :
+//  - Un modèle = une table (nom du modèle en PascalCase singulier)
+//  - Clés primaires : Int autoincrement (performantes en MySQL/InnoDB)
+//  - Montants : Decimal(12,2), JAMAIS Float (erreurs d'arrondi)
+//  - Dates de séjour : @db.Date (sans heure) ; événements : DateTime (UTC)
+//  - Chaque table "métier" a createdAt / updatedAt
+//  - Multi-branches : branchId sur les tables propres à une branche
+//  - On ne stocke pas ce qui peut être DÉDUIT (ex : "chambre occupée"
+//    se calcule à partir des réservations, pour éviter les incohérences)
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider     = "mysql"
+  url          = env("DATABASE_URL")
+  relationMode = "foreignKeys"
+}
+
+// -----------------------------------------------------------------------------
+// ENUMS
+// -----------------------------------------------------------------------------
+
+enum HousekeepingStatus {
+  CLEAN
+  DIRTY
+  IN_PROGRESS
+  INSPECTED
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+  NO_SHOW
+}
+
+enum ReservationSource {
+  ONLINE
+  WALK_IN
+  PHONE
+  WHATSAPP
+  AGENCY
+}
+
+enum CommercialPartnerType {
+  COMPANY
+  AGENCY
+}
+
+enum CommercialQuoteStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  CONVERTED
+}
+
+enum CommercialCommissionStatus {
+  PENDING
+  APPROVED
+  PAID
+  CANCELLED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  VOID
+}
+
+enum InvoiceItemType {
+  ROOM
+  FOOD
+  BEVERAGE
+  SERVICE
+  OTHER
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  VISA
+  CHEQUE
+  MOBILE_MONEY
+  BANK_TRANSFER
+}
+
+enum PaymentProvider {
+  WAVE
+  ORANGE_MONEY
+  MTN_MONEY
+  MOOV_MONEY
+  OTHER
+}
+
+enum PosOrderStatus {
+  OPEN
+  SENT_TO_KITCHEN
+  SERVED
+  PAID
+  CANCELLED
+}
+
+enum KitchenStatus {
+  PENDING
+  PREPARING
+  READY
+  DELIVERED
+}
+
+enum TaskType {
+  CHECKOUT_CLEAN
+  DAILY_CLEAN
+  TURNDOWN
+  INSPECTION
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+  CANCELLED
+}
+
+enum MaintenanceInterventionStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum ChatChannelType {
+  DIRECT
+  GROUP
+}
+
+enum NotificationChannel {
+  EMAIL
+  WHATSAPP
+  SMS
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum MapPointType {
+  ROOM
+  RECEPTION
+  RESTAURANT
+  BAR
+  POOL
+  SPA
+  MEETING_ROOM
+  PARKING
+  ENTRANCE
+  JUNCTION
+  STAIRS
+  ELEVATOR
+  OTHER
+}
+
+// Lieux du site qui ne sont pas des chambres
+enum SpaceType {
+  RECEPTION
+  LOUNGE
+  MEETING_ROOM
+  CONFERENCE_ROOM
+  BUSINESS_CENTER
+  POLYVALENT_HALL
+  VIP_ROOM
+  ROOFTOP
+  SPA_TREATMENT
+  FITNESS
+  POOL
+  GAMES_ROOM
+  RESTAURANT
+  LOUNGE_BAR
+  GARDEN
+  PARKING
+  OTHER
+}
+
+enum EventBookingStatus {
+  TENTATIVE
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+enum OutletType {
+  RESTAURANT
+  BAR
+  BOUTIQUE
+  SPA
+  OTHER
+}
+
+enum StockMovementType {
+  RECEIPT
+  SALE
+  ADJUSTMENT
+  RETURN
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+// -----------------------------------------------------------------------------
+// 1. STRUCTURE : BRANCHES
+// -----------------------------------------------------------------------------
+
+model Branch {
+  id       Int     @id @default(autoincrement())
+  code     String  @unique @db.VarChar(20)
+  name     String  @db.VarChar(120)
+  address  String? @db.VarChar(255)
+  city     String? @db.VarChar(80)
+  country  String  @default("CI") @db.VarChar(2)
+  phone    String? @db.VarChar(30)
+  email    String? @db.VarChar(120)
+  currency String  @default("XOF") @db.VarChar(3)
+  timezone String  @default("Africa/Abidjan") @db.VarChar(50)
+
+  // Centre GPS de l'hôtel + rayon : sert au pointage géolocalisé (geofencing)
+  latitude        Decimal? @db.Decimal(10, 7)
+  longitude       Decimal? @db.Decimal(10, 7)
+  geofenceRadiusM Int      @default(200)
+
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users                 User[]
+  roomTypes             RoomType[]
+  rooms                 Room[]
+  reservations          Reservation[]
+  invoices              Invoice[]
+  posOutlets            PosOutlet[]
+  maintenanceTickets    MaintenanceTicket[]
+  maintenanceEquipment  MaintenanceEquipment[]
+  attendances           Attendance[]
+  mapPoints             MapPoint[]
+  pavilions             Pavilion[]
+  spaces                Space[]
+  eventBookings         EventBooking[]
+  products              Product[]
+  suppliers             Supplier[]
+  purchaseOrders        PurchaseOrder[]
+  commercialPartners    CommercialPartner[]
+  commercialQuotes      CommercialQuote[]
+  commercialCommissions CommercialCommission[]
+}
+
+// -----------------------------------------------------------------------------
+// 1b. SITE : PAVILLONS, ESPACES RÉSERVABLES, ÉVÉNEMENTS
+// Un pavillon regroupe des chambres ET/OU des espaces (restaurant, salle...).
+// Un espace n'est pas une chambre : on le réserve à l'heure/demi-journée/journée.
+// -----------------------------------------------------------------------------
+
+model Pavilion {
+  id          Int      @id @default(autoincrement())
+  branchId    Int
+  code        String   @db.VarChar(10) // "P1" à "P7", comme sur le plan
+  name        String   @db.VarChar(120) // "Pavillon des Lodges"
+  description String?  @db.VarChar(255)
+  floors      Int      @default(1) // nombre de niveaux (7 pour l'Hostellerie)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  branch    Branch     @relation(fields: [branchId], references: [id])
+  rooms     Room[]
+  spaces    Space[]
+  mapPoints MapPoint[]
+
+  @@unique([branchId, code])
+}
+
+model Space {
+  id          Int       @id @default(autoincrement())
+  branchId    Int
+  pavilionId  Int? // null = extérieur (jardin, parking...)
+  type        SpaceType @default(OTHER)
+  name        String    @db.VarChar(120)
+  floor       Int       @default(0)
+  capacity    Int?
+  isBookable  Boolean   @default(false) // true pour salles de réunion, conférence...
+  halfDayRate Decimal?  @db.Decimal(12, 2)
+  fullDayRate Decimal?  @db.Decimal(12, 2)
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  branch               Branch                 @relation(fields: [branchId], references: [id])
+  pavilion             Pavilion?              @relation(fields: [pavilionId], references: [id])
+  eventBookings        EventBooking[]
+  mapPoint             MapPoint?
+  maintenanceEquipment MaintenanceEquipment[]
+  maintenanceTickets   MaintenanceTicket[]
+
+  @@unique([branchId, name])
+  @@index([pavilionId])
+  @@index([branchId, type])
+}
+
+// Séminaires, réunions, colloques : réservation d'un espace sur un créneau
+model EventBooking {
+  id            Int                @id @default(autoincrement())
+  code          String             @unique @db.VarChar(30)
+  branchId      Int
+  spaceId       Int
+  guestId       Int? // client individuel (facultatif)
+  title         String             @db.VarChar(150)
+  organizerName String?            @db.VarChar(120)
+  companyName   String?            @db.VarChar(120)
+  status        EventBookingStatus @default(TENTATIVE)
+  startAt       DateTime
+  endAt         DateTime
+  attendees     Int?
+  setup         String?            @db.VarChar(40) // théâtre, en U, classe, cocktail...
+  price         Decimal            @default(0) @db.Decimal(12, 2)
+  notes         String?            @db.Text
+  createdById   Int?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  branch    Branch @relation(fields: [branchId], references: [id])
+  space     Space  @relation(fields: [spaceId], references: [id])
+  guest     Guest? @relation(fields: [guestId], references: [id])
+  createdBy User?  @relation("EventBookingCreatedBy", fields: [createdById], references: [id])
+
+  invoices Invoice[]
+
+  @@index([spaceId, startAt, endAt])
+  @@index([branchId, status])
+}
+
+// -----------------------------------------------------------------------------
+// 2. SÉCURITÉ : UTILISATEURS, RÔLES, PERMISSIONS (RBAC)
+// -----------------------------------------------------------------------------
+
+model Role {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(50) // ex: ADMIN, RECEPTIONIST
+  description String?  @db.VarChar(255)
+  isSystem    Boolean  @default(false) // rôles protégés (non supprimables)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  permissions RolePermission[]
+  users       User[]
+}
+
+model Permission {
+  id          Int     @id @default(autoincrement())
+  code        String  @unique @db.VarChar(80) // ex: "reservation:create"
+  description String? @db.VarChar(255)
+
+  roles RolePermission[]
+}
+
+model RolePermission {
+  roleId       Int
+  permissionId Int
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  email        String    @unique @db.VarChar(120)
+  passwordHash String    @db.VarChar(255) // argon2/bcrypt, jamais en clair
+  firstName    String    @db.VarChar(80)
+  lastName     String    @db.VarChar(80)
+  phone        String?   @db.VarChar(30)
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+
+  // null = accès à toutes les branches (administrateur groupe)
+  branchId Int?
+  roleId   Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  branch Branch? @relation(fields: [branchId], references: [id])
+  role   Role    @relation(fields: [roleId], references: [id])
+
+  createdReservations       Reservation[]             @relation("ReservationCreatedBy")
+  receivedPayments          Payment[]                 @relation("PaymentReceivedBy")
+  posOrders                 PosOrder[]                @relation("PosOrderServedBy")
+  assignedTasks             HousekeepingTask[]        @relation("TaskAssignee")
+  reportedTickets           MaintenanceTicket[]       @relation("TicketReporter")
+  assignedTickets           MaintenanceTicket[]       @relation("TicketAssignee")
+  createdInterventions      MaintenanceIntervention[] @relation("MaintenanceInterventionCreator")
+  assignedInterventions     MaintenanceIntervention[] @relation("MaintenanceTechnician")
+  attendances               Attendance[]
+  chatMemberships           ChatMember[]
+  chatMessages              ChatMessage[]
+  auditLogs                 AuditLog[]
+  refreshTokens             RefreshToken[]
+  createdEventBookings      EventBooking[]            @relation("EventBookingCreatedBy")
+  stockMovements            StockMovement[]
+  processedBoutiqueReturns  BoutiqueReturn[]          @relation("BoutiqueReturnProcessor")
+  createdPurchaseOrders     PurchaseOrder[]           @relation("PurchaseOrderCreator")
+  managedCommercialPartners CommercialPartner[]       @relation("CommercialPartnerAgent")
+  createdCommercialQuotes   CommercialQuote[]         @relation("CommercialQuoteCreator")
+
+  @@index([branchId])
+  @@index([roleId])
+}
+
+// Jetons de renouvellement de session. On ne stocke JAMAIS le jeton lui-même,
+// seulement son empreinte SHA-256 : une fuite de la base ne donne pas accès aux comptes.
+model RefreshToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  tokenHash String    @unique @db.VarChar(64)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  ipAddress String?   @db.VarChar(45)
+  userAgent String?   @db.VarChar(255)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+}
+
+// -----------------------------------------------------------------------------
+// 3. CLIENTS
+// -----------------------------------------------------------------------------
+
+model Guest {
+  id          Int       @id @default(autoincrement())
+  firstName   String    @db.VarChar(80)
+  lastName    String    @db.VarChar(80)
+  email       String?   @db.VarChar(120)
+  phone       String?   @db.VarChar(30)
+  nationality String?   @db.VarChar(60)
+  dateOfBirth DateTime? @db.Date
+  address     String?   @db.VarChar(255)
+
+  // Données personnelles sensibles : à chiffrer au niveau applicatif
+  idDocumentType   String? @db.VarChar(30)
+  idDocumentNumber String? @db.VarChar(60)
+
+  notes     String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  reservations  Reservation[]
+  eventBookings EventBooking[]
+
+  @@index([lastName, firstName])
+  @@index([phone])
+  @@index([email])
+}
+
+// -----------------------------------------------------------------------------
+// 4. CHAMBRES
+// -----------------------------------------------------------------------------
+
+model RoomType {
+  id          Int      @id @default(autoincrement())
+  branchId    Int
+  name        String   @db.VarChar(80) // ex: Standard, Suite
+  description String?  @db.Text
+  capacity    Int      @default(2)
+  basePrice   Decimal  @db.Decimal(12, 2) // prix par nuit
+  amenities   Json? // ["wifi","clim","tv"]
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  branch           Branch            @relation(fields: [branchId], references: [id])
+  rooms            Room[]
+  reservationRooms ReservationRoom[]
+
+  @@unique([branchId, name])
+}
+
+model Room {
+  id         Int    @id @default(autoincrement())
+  branchId   Int
+  roomTypeId Int
+  number     String @db.VarChar(10)
+  pavilionId Int
+  floor      Int    @default(0) // 0 = rez-de-chaussée, -1 = sous-sol
+
+  // État de nettoyage (stocké). L'occupation, elle, est DÉDUITE des réservations.
+  housekeepingStatus HousekeepingStatus @default(CLEAN)
+  isOutOfService     Boolean            @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  branch               Branch                 @relation(fields: [branchId], references: [id])
+  roomType             RoomType               @relation(fields: [roomTypeId], references: [id])
+  pavilion             Pavilion               @relation(fields: [pavilionId], references: [id])
+  reservationRooms     ReservationRoom[]
+  housekeepingTasks    HousekeepingTask[]
+  maintenanceTickets   MaintenanceTicket[]
+  maintenanceEquipment MaintenanceEquipment[]
+  mapPoint             MapPoint?
+
+  @@unique([branchId, number])
+  @@index([roomTypeId])
+  @@index([pavilionId])
+}
+
+// -----------------------------------------------------------------------------
+// 5. RÉSERVATIONS
+// -----------------------------------------------------------------------------
+
+model Reservation {
+  id       Int               @id @default(autoincrement())
+  code     String            @unique @db.VarChar(30) // ex: RES-2026-000123
+  branchId Int
+  guestId  Int
+  status   ReservationStatus @default(PENDING)
+  source   ReservationSource @default(WALK_IN)
+
+  checkInDate  DateTime @db.Date
+  checkOutDate DateTime @db.Date
+  adults       Int      @default(1)
+  children     Int      @default(0)
+
+  totalAmount        Decimal   @default(0) @db.Decimal(12, 2)
+  notes              String?   @db.Text
+  cancelledAt        DateTime?
+  cancellationReason String?   @db.VarChar(255)
+
+  createdById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  branch    Branch @relation(fields: [branchId], references: [id])
+  guest     Guest  @relation(fields: [guestId], references: [id])
+  createdBy User?  @relation("ReservationCreatedBy", fields: [createdById], references: [id])
+
+  rooms                ReservationRoom[]
+  invoices             Invoice[]
+  posOrders            PosOrder[]
+  notifications        Notification[]
+  commercialPartnerId  Int?
+  commercialPartner    CommercialPartner?    @relation(fields: [commercialPartnerId], references: [id])
+  commercialCommission CommercialCommission?
+
+  @@index([branchId, status])
+  @@index([branchId, checkInDate, checkOutDate])
+  @@index([guestId])
+  @@index([commercialPartnerId, createdAt])
+}
+
+model CommercialPartner {
+  id             Int                   @id @default(autoincrement())
+  branchId       Int
+  salesUserId    Int?                  @unique
+  type           CommercialPartnerType
+  name           String                @db.VarChar(150)
+  legalName      String?               @db.VarChar(150)
+  contactName    String?               @db.VarChar(120)
+  email          String?               @db.VarChar(120)
+  phone          String?               @db.VarChar(30)
+  address        String?               @db.VarChar(255)
+  commissionRate Decimal               @default(0) @db.Decimal(5, 2)
+  isActive       Boolean               @default(true)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  branch       Branch                 @relation(fields: [branchId], references: [id])
+  salesUser    User?                  @relation("CommercialPartnerAgent", fields: [salesUserId], references: [id])
+  reservations Reservation[]
+  quotes       CommercialQuote[]
+  commissions  CommercialCommission[]
+
+  @@unique([branchId, name])
+  @@index([branchId, type, isActive])
+}
+
+model CommercialQuote {
+  id             Int                   @id @default(autoincrement())
+  code           String                @unique @db.VarChar(30)
+  branchId       Int
+  partnerId      Int
+  createdById    Int
+  guestName      String                @db.VarChar(160)
+  guestEmail     String?               @db.VarChar(120)
+  guestPhone     String?               @db.VarChar(30)
+  checkInDate    DateTime              @db.Date
+  checkOutDate   DateTime              @db.Date
+  adults         Int                   @default(1)
+  children       Int                   @default(0)
+  roomTypeName   String                @db.VarChar(80)
+  roomCount      Int                   @default(1)
+  subtotal       Decimal               @db.Decimal(12, 2)
+  discountAmount Decimal               @default(0) @db.Decimal(12, 2)
+  totalAmount    Decimal               @db.Decimal(12, 2)
+  currency       String                @default("XOF") @db.VarChar(3)
+  status         CommercialQuoteStatus @default(DRAFT)
+  validUntil     DateTime?             @db.Date
+  notes          String?               @db.Text
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  branch    Branch            @relation(fields: [branchId], references: [id])
+  partner   CommercialPartner @relation(fields: [partnerId], references: [id])
+  createdBy User              @relation("CommercialQuoteCreator", fields: [createdById], references: [id])
+
+  @@index([branchId, status, createdAt])
+  @@index([partnerId, status])
+}
+
+model CommercialCommission {
+  id            Int                        @id @default(autoincrement())
+  branchId      Int
+  partnerId     Int
+  reservationId Int                        @unique
+  rate          Decimal                    @db.Decimal(5, 2)
+  amount        Decimal                    @db.Decimal(12, 2)
+  currency      String                     @default("XOF") @db.VarChar(3)
+  status        CommercialCommissionStatus @default(PENDING)
+  paidAt        DateTime?
+  reference     String?                    @db.VarChar(100)
+  createdAt     DateTime                   @default(now())
+  updatedAt     DateTime                   @updatedAt
+
+  branch      Branch            @relation(fields: [branchId], references: [id])
+  partner     CommercialPartner @relation(fields: [partnerId], references: [id])
+  reservation Reservation       @relation(fields: [reservationId], references: [id])
+
+  @@index([branchId, status, createdAt])
+  @@index([partnerId, status])
+}
+
+// Une réservation peut couvrir PLUSIEURS chambres (famille, groupe).
+// C'est cette table qui alimente le tape chart.
+model ReservationRoom {
+  id            Int      @id @default(autoincrement())
+  reservationId Int
+  roomTypeId    Int
+  roomId        Int? // null tant que la chambre n'est pas attribuée
+  checkInDate   DateTime @db.Date
+  checkOutDate  DateTime @db.Date
+  nightlyRate   Decimal  @db.Decimal(12, 2) // tarif FIGÉ à la réservation
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  roomType    RoomType    @relation(fields: [roomTypeId], references: [id])
+  room        Room?       @relation(fields: [roomId], references: [id])
+
+  @@index([roomId, checkInDate, checkOutDate])
+  @@index([roomTypeId, checkInDate, checkOutDate])
+  @@index([reservationId])
+}
+
+// -----------------------------------------------------------------------------
+// 6. FACTURATION & PAIEMENTS
+// -----------------------------------------------------------------------------
+
+model Invoice {
+  id             Int           @id @default(autoincrement())
+  number         String        @unique @db.VarChar(30) // numérotation continue légale
+  branchId       Int
+  reservationId  Int?
+  posOrderId     Int?          @unique
+  eventBookingId Int?
+  status         InvoiceStatus @default(DRAFT)
+
+  subtotal       Decimal @default(0) @db.Decimal(12, 2)
+  taxAmount      Decimal @default(0) @db.Decimal(12, 2)
+  discountAmount Decimal @default(0) @db.Decimal(12, 2)
+  total          Decimal @default(0) @db.Decimal(12, 2)
+  currency       String  @default("XOF") @db.VarChar(3)
+
+  issuedAt  DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  branch       Branch        @relation(fields: [branchId], references: [id])
+  reservation  Reservation?  @relation(fields: [reservationId], references: [id])
+  posOrder     PosOrder?     @relation(fields: [posOrderId], references: [id])
+  eventBooking EventBooking? @relation(fields: [eventBookingId], references: [id])
+
+  items             InvoiceItem[]
+  payments          Payment[]
+  boutiqueReturns   BoutiqueReturn[]
+  roomChargedOrders PosOrder[]       @relation("RoomChargeInvoice")
+
+  @@index([branchId, status])
+  @@index([reservationId])
+  @@index([eventBookingId])
+}
+
+model InvoiceItem {
+  id          Int             @id @default(autoincrement())
+  invoiceId   Int
+  itemType    InvoiceItemType @default(OTHER)
+  description String          @db.VarChar(255)
+  quantity    Int             @default(1)
+  unitPrice   Decimal         @db.Decimal(12, 2)
+  taxRate     Decimal         @default(0) @db.Decimal(5, 2) // en %
+  total       Decimal         @db.Decimal(12, 2)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+}
+
+model Payment {
+  id           Int              @id @default(autoincrement())
+  invoiceId    Int
+  method       PaymentMethod
+  provider     PaymentProvider?
+  amount       Decimal          @db.Decimal(12, 2)
+  reference    String?          @db.VarChar(80) // n° transaction Wave/Orange/MTN, etc.
+  paidAt       DateTime         @default(now())
+  receivedById Int?
+  createdAt    DateTime         @default(now())
+
+  invoice    Invoice @relation(fields: [invoiceId], references: [id])
+  receivedBy User?   @relation("PaymentReceivedBy", fields: [receivedById], references: [id])
+
+  @@index([invoiceId])
+  @@index([paidAt])
+}
+
+// -----------------------------------------------------------------------------
+// 7. POINT DE VENTE (POS)
+// -----------------------------------------------------------------------------
+
+model PosOutlet {
+  id        Int        @id @default(autoincrement())
+  branchId  Int
+  name      String     @db.VarChar(80) // La Closerie, Restaurant de l'Hostellerie, Boutique...
+  type      OutletType @default(RESTAURANT)
+  isActive  Boolean    @default(true)
+  createdAt DateTime   @default(now())
+
+  branch     Branch         @relation(fields: [branchId], references: [id])
+  categories MenuCategory[]
+  orders     PosOrder[]
+
+  @@unique([branchId, name])
+}
+
+model MenuCategory {
+  id        Int    @id @default(autoincrement())
+  outletId  Int
+  name      String @db.VarChar(80)
+  sortOrder Int    @default(0)
+
+  outlet PosOutlet  @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  items  MenuItem[]
+
+  @@index([outletId])
+}
+
+model MenuItem {
+  id          Int      @id @default(autoincrement())
+  categoryId  Int
+  name        String   @db.VarChar(120)
+  description String?  @db.VarChar(255)
+  price       Decimal  @db.Decimal(12, 2)
+  isAvailable Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category   MenuCategory           @relation(fields: [categoryId], references: [id])
+  orderItems PosOrderItem[]
+  recipe     MenuRecipeIngredient[]
+
+  @@index([categoryId])
+}
+
+model MenuRecipeIngredient {
+  id              Int      @id @default(autoincrement())
+  menuItemId      Int
+  productId       Int
+  quantityPerUnit Int
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id])
+
+  @@unique([menuItemId, productId])
+  @@index([productId, isActive])
+}
+
+model PosOrder {
+  id         Int            @id @default(autoincrement())
+  code       String         @unique @db.VarChar(30)
+  outletId   Int
+  status     PosOrderStatus @default(OPEN)
+  tableLabel String?        @db.VarChar(20)
+
+  // Si renseigné : "mettre sur la note de la chambre" (room charge)
+  reservationId Int?
+  roomInvoiceId Int?
+  servedById    Int?
+  total         Decimal  @default(0) @db.Decimal(12, 2)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  outlet      PosOutlet    @relation(fields: [outletId], references: [id])
+  reservation Reservation? @relation(fields: [reservationId], references: [id])
+  roomInvoice Invoice?     @relation("RoomChargeInvoice", fields: [roomInvoiceId], references: [id])
+  servedBy    User?        @relation("PosOrderServedBy", fields: [servedById], references: [id])
+
+  items           PosOrderItem[]
+  invoice         Invoice?
+  boutiqueReturns BoutiqueReturn[]
+
+  @@index([outletId, status])
+  @@index([reservationId])
+}
+
+model PosOrderItem {
+  id            Int           @id @default(autoincrement())
+  orderId       Int
+  menuItemId    Int? // plat ou boisson (restaurant, bar)
+  productId     Int? // article de la boutique (un des deux est renseigné)
+  quantity      Int           @default(1)
+  unitPrice     Decimal       @db.Decimal(12, 2) // prix FIGÉ au moment de la commande
+  notes         String?       @db.VarChar(255)
+  kitchenStatus KitchenStatus @default(PENDING)
+
+  order    PosOrder  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem MenuItem? @relation(fields: [menuItemId], references: [id])
+  product  Product?  @relation(fields: [productId], references: [id])
+
+  stockMovements      StockMovement[]
+  boutiqueReturnItems BoutiqueReturnItem[]
+
+  @@index([orderId])
+  @@index([menuItemId])
+  @@index([productId])
+}
+
+// -----------------------------------------------------------------------------
+// 8. HOUSEKEEPING & MAINTENANCE
+// -----------------------------------------------------------------------------
+
+model HousekeepingTask {
+  id           Int        @id @default(autoincrement())
+  roomId       Int
+  assignedToId Int?
+  type         TaskType   @default(CHECKOUT_CLEAN)
+  status       TaskStatus @default(PENDING)
+  priority     Priority   @default(MEDIUM)
+  notes        String?    @db.VarChar(255)
+  scheduledFor DateTime?
+  startedAt    DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  room       Room  @relation(fields: [roomId], references: [id])
+  assignedTo User? @relation("TaskAssignee", fields: [assignedToId], references: [id])
+
+  @@index([roomId, status])
+  @@index([assignedToId, status])
+}
+
+model MaintenanceTicket {
+  id                 Int          @id @default(autoincrement())
+  branchId           Int
+  roomId             Int? // null = équipement hors chambre
+  spaceId            Int?
+  equipmentId        Int?
+  title              String       @db.VarChar(150)
+  description        String?      @db.Text
+  priority           Priority     @default(MEDIUM)
+  status             TicketStatus @default(OPEN)
+  reportedById       Int
+  assignedToId       Int?
+  resolvedAt         DateTime?
+  closedAt           DateTime?
+  cancelledAt        DateTime?
+  cancellationReason String?      @db.VarChar(255)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  branch        Branch                    @relation(fields: [branchId], references: [id])
+  room          Room?                     @relation(fields: [roomId], references: [id])
+  space         Space?                    @relation(fields: [spaceId], references: [id])
+  equipment     MaintenanceEquipment?     @relation(fields: [equipmentId], references: [id])
+  reportedBy    User                      @relation("TicketReporter", fields: [reportedById], references: [id])
+  assignedTo    User?                     @relation("TicketAssignee", fields: [assignedToId], references: [id])
+  interventions MaintenanceIntervention[]
+
+  @@index([branchId, status])
+  @@index([roomId])
+  @@index([spaceId])
+  @@index([equipmentId])
+  @@index([assignedToId, status])
+}
+
+model MaintenanceEquipment {
+  id                      Int       @id @default(autoincrement())
+  branchId                Int
+  roomId                  Int?
+  spaceId                 Int?
+  name                    String    @db.VarChar(120)
+  category                String?   @db.VarChar(80)
+  manufacturer            String?   @db.VarChar(100)
+  model                   String?   @db.VarChar(100)
+  serialNumber            String?   @db.VarChar(100)
+  installedAt             DateTime?
+  warrantyEndsAt          DateTime?
+  maintenanceIntervalDays Int?
+  nextMaintenanceAt       DateTime?
+  isActive                Boolean   @default(true)
+  notes                   String?   @db.Text
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  branch                  Branch                    @relation(fields: [branchId], references: [id])
+  room                    Room?                     @relation(fields: [roomId], references: [id])
+  space                   Space?                    @relation(fields: [spaceId], references: [id])
+  tickets                 MaintenanceTicket[]
+  preventiveInterventions MaintenanceIntervention[] @relation("PreventiveEquipment")
+
+  @@unique([branchId, serialNumber])
+  @@index([branchId, name])
+  @@index([roomId])
+  @@index([spaceId])
+}
+
+model MaintenanceIntervention {
+  id                    Int                           @id @default(autoincrement())
+  ticketId              Int
+  assignedToId          Int?
+  createdById           Int
+  status                MaintenanceInterventionStatus @default(PLANNED)
+  scheduledFor          DateTime?
+  startedAt             DateTime?
+  completedAt           DateTime?
+  observations          String?                       @db.Text
+  laborCost             Decimal                       @default(0) @db.Decimal(12, 2)
+  totalCost             Decimal                       @default(0) @db.Decimal(12, 2)
+  preventiveEquipmentId Int?
+  preventiveDueAt       DateTime?
+  createdAt             DateTime                      @default(now())
+  updatedAt             DateTime                      @updatedAt
+
+  ticket              MaintenanceTicket     @relation(fields: [ticketId], references: [id])
+  preventiveEquipment MaintenanceEquipment? @relation("PreventiveEquipment", fields: [preventiveEquipmentId], references: [id])
+  assignedTo          User?                 @relation("MaintenanceTechnician", fields: [assignedToId], references: [id])
+  createdBy           User                  @relation("MaintenanceInterventionCreator", fields: [createdById], references: [id])
+  costs               MaintenanceCostItem[]
+
+  @@unique([preventiveEquipmentId, preventiveDueAt], map: "MaintInterv_preventive_due_key")
+  @@index([ticketId, status])
+  @@index([assignedToId, status])
+  @@index([scheduledFor])
+}
+
+model MaintenanceCostItem {
+  id             Int      @id @default(autoincrement())
+  interventionId Int
+  name           String   @db.VarChar(150)
+  quantity       Decimal  @db.Decimal(12, 3)
+  unitCost       Decimal  @db.Decimal(12, 2)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  intervention MaintenanceIntervention @relation(fields: [interventionId], references: [id])
+
+  @@index([interventionId])
+}
+
+// -----------------------------------------------------------------------------
+// 9. RESSOURCES HUMAINES : POINTAGE GÉOLOCALISÉ
+// -----------------------------------------------------------------------------
+
+model Attendance {
+  id            Int       @id @default(autoincrement())
+  userId        Int
+  branchId      Int
+  clockIn       DateTime
+  clockOut      DateTime?
+  clockInLat    Decimal?  @db.Decimal(10, 7)
+  clockInLng    Decimal?  @db.Decimal(10, 7)
+  clockOutLat   Decimal?  @db.Decimal(10, 7)
+  clockOutLng   Decimal?  @db.Decimal(10, 7)
+  clockInInZone Boolean? // résultat du contrôle geofence
+  createdAt     DateTime  @default(now())
+
+  user   User   @relation(fields: [userId], references: [id])
+  branch Branch @relation(fields: [branchId], references: [id])
+
+  @@index([userId, clockIn])
+  @@index([branchId, clockIn])
+}
+
+// -----------------------------------------------------------------------------
+// 10. COMMUNICATION : CHAT INTERNE & NOTIFICATIONS
+// -----------------------------------------------------------------------------
+
+model ChatChannel {
+  id        Int             @id @default(autoincrement())
+  type      ChatChannelType @default(DIRECT)
+  name      String?         @db.VarChar(80)
+  createdAt DateTime        @default(now())
+
+  members  ChatMember[]
+  messages ChatMessage[]
+}
+
+model ChatMember {
+  channelId Int
+  userId    Int
+  joinedAt  DateTime @default(now())
+
+  channel ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id        Int      @id @default(autoincrement())
+  channelId Int
+  senderId  Int
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+
+  channel ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  sender  User        @relation(fields: [senderId], references: [id])
+
+  @@index([channelId, createdAt])
+}
+
+// File d'envoi : l'API écrit ici, un worker envoie puis met à jour le statut
+model Notification {
+  id            Int                 @id @default(autoincrement())
+  channel       NotificationChannel
+  recipient     String              @db.VarChar(120) // email ou n° WhatsApp
+  subject       String?             @db.VarChar(150)
+  body          String              @db.Text
+  status        NotificationStatus  @default(PENDING)
+  templateKey   String              @default("CUSTOM") @db.VarChar(40)
+  error         String?             @db.VarChar(255)
+  attempts      Int                 @default(0)
+  nextAttemptAt DateTime            @default(now())
+  lockedAt      DateTime?
+  dedupeKey     String?             @unique @db.VarChar(120)
+  reservationId Int?
+  sentAt        DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  reservation Reservation? @relation(fields: [reservationId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([status, nextAttemptAt])
+  @@index([reservationId])
+}
+
+// -----------------------------------------------------------------------------
+// 11. CARTE DE L'HÔTEL (4 500 m², Hostellerie sur 7 niveaux)
+// Modélisée comme un GRAPHE : points (nœuds) + chemins (arêtes).
+// Permet de calculer un itinéraire (plus court chemin) entre deux points.
+// -----------------------------------------------------------------------------
+
+model MapPoint {
+  id         Int          @id @default(autoincrement())
+  branchId   Int
+  type       MapPointType @default(OTHER)
+  name       String       @db.VarChar(100)
+  roomId     Int?         @unique // lien optionnel vers une chambre
+  spaceId    Int?         @unique // lien optionnel vers un espace (restaurant, salle...)
+  pavilionId Int?
+  floor      Int          @default(0) // niveau (l'Hostellerie a 7 étages)
+  latitude   Decimal?     @db.Decimal(10, 7) // position GPS
+  longitude  Decimal?     @db.Decimal(10, 7)
+  planX      Float? // position sur l'image du plan
+  planY      Float?
+  createdAt  DateTime     @default(now())
+
+  branch   Branch    @relation(fields: [branchId], references: [id])
+  room     Room?     @relation(fields: [roomId], references: [id])
+  space    Space?    @relation(fields: [spaceId], references: [id])
+  pavilion Pavilion? @relation(fields: [pavilionId], references: [id])
+
+  edgesFrom MapEdge[] @relation("EdgeFrom")
+  edgesTo   MapEdge[] @relation("EdgeTo")
+
+  @@index([branchId, type])
+  @@index([pavilionId, floor])
+}
+
+model MapEdge {
+  id           Int     @id @default(autoincrement())
+  fromPointId  Int
+  toPointId    Int
+  distanceM    Float // distance en mètres
+  isAccessible Boolean @default(true) // accessible PMR / navette
+
+  fromPoint MapPoint @relation("EdgeFrom", fields: [fromPointId], references: [id], onDelete: Cascade)
+  toPoint   MapPoint @relation("EdgeTo", fields: [toPointId], references: [id], onDelete: Cascade)
+
+  @@unique([fromPointId, toPointId])
+  @@index([toPointId])
+}
+
+// -----------------------------------------------------------------------------
+// 12. BOUTIQUE : ŒUVRES D'ART ET ARTISANAT
+// Les ventes passent par PosOrder (point de vente de type BOUTIQUE) : on réutilise
+// ainsi facturation, paiements et "mettre sur la note de la chambre".
+// Le stock n'est pas un champ modifiable : il est la SOMME des mouvements.
+// -----------------------------------------------------------------------------
+
+model Artisan {
+  id    Int     @id @default(autoincrement())
+  name  String  @db.VarChar(120)
+  bio   String? @db.Text
+  phone String? @db.VarChar(30)
+  email String? @db.VarChar(120)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  products Product[]
+}
+
+model ProductCategory {
+  id   Int    @id @default(autoincrement())
+  name String @unique @db.VarChar(80) // Sacs, Bijoux, Tableaux, Sculptures...
+
+  products Product[]
+}
+
+model Product {
+  id            Int      @id @default(autoincrement())
+  branchId      Int
+  sku           String   @unique @db.VarChar(40)
+  name          String   @db.VarChar(150)
+  description   String?  @db.Text
+  categoryId    Int
+  artisanId     Int?
+  price         Decimal  @db.Decimal(12, 2)
+  costPrice     Decimal? @db.Decimal(12, 2)
+  isUniquePiece Boolean  @default(false) // œuvre unique (stock maximum = 1)
+  lowStockAlert Int      @default(1)
+  imageUrls     Json?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  branch              Branch                 @relation(fields: [branchId], references: [id])
+  category            ProductCategory        @relation(fields: [categoryId], references: [id])
+  artisan             Artisan?               @relation(fields: [artisanId], references: [id])
+  orderItems          PosOrderItem[]
+  stockMovements      StockMovement[]
+  boutiqueReturnItems BoutiqueReturnItem[]
+  purchaseOrderItems  PurchaseOrderItem[]
+  recipeIngredients   MenuRecipeIngredient[]
+
+  @@index([branchId, categoryId])
+  @@index([artisanId])
+}
+
+model StockMovement {
+  id                   Int               @id @default(autoincrement())
+  productId            Int
+  type                 StockMovementType
+  quantity             Int // + entrée, - sortie
+  unitCost             Decimal?          @db.Decimal(12, 2)
+  note                 String?           @db.VarChar(255)
+  posOrderItemId       Int?
+  boutiqueReturnItemId Int?              @unique
+  purchaseOrderItemId  Int?
+  createdById          Int?
+  createdAt            DateTime          @default(now())
+
+  product            Product             @relation(fields: [productId], references: [id])
+  posOrderItem       PosOrderItem?       @relation(fields: [posOrderItemId], references: [id])
+  boutiqueReturnItem BoutiqueReturnItem? @relation(fields: [boutiqueReturnItemId], references: [id])
+  purchaseOrderItem  PurchaseOrderItem?  @relation(fields: [purchaseOrderItemId], references: [id])
+  createdBy          User?               @relation(fields: [createdById], references: [id])
+
+  @@index([productId, createdAt])
+  @@index([purchaseOrderItemId])
+}
+
+model Supplier {
+  id          Int      @id @default(autoincrement())
+  branchId    Int
+  name        String   @db.VarChar(150)
+  contactName String?  @db.VarChar(120)
+  email       String?  @db.VarChar(120)
+  phone       String?  @db.VarChar(30)
+  address     String?  @db.VarChar(255)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  branch         Branch          @relation(fields: [branchId], references: [id])
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([branchId, name])
+  @@index([branchId, isActive])
+}
+
+model PurchaseOrder {
+  id          Int                 @id @default(autoincrement())
+  code        String              @unique @db.VarChar(30)
+  branchId    Int
+  supplierId  Int
+  createdById Int?
+  status      PurchaseOrderStatus @default(DRAFT)
+  currency    String              @default("XOF") @db.VarChar(3)
+  subtotal    Decimal             @default(0) @db.Decimal(12, 2)
+  expectedAt  DateTime?
+  issuedAt    DateTime?
+  receivedAt  DateTime?
+  notes       String?             @db.Text
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  branch    Branch              @relation(fields: [branchId], references: [id])
+  supplier  Supplier            @relation(fields: [supplierId], references: [id])
+  createdBy User?               @relation("PurchaseOrderCreator", fields: [createdById], references: [id])
+  items     PurchaseOrderItem[]
+
+  @@index([branchId, status, createdAt])
+  @@index([supplierId, createdAt])
+  @@index([createdById])
+}
+
+model PurchaseOrderItem {
+  id               Int      @id @default(autoincrement())
+  purchaseOrderId  Int
+  productId        Int
+  quantityOrdered  Int
+  quantityReceived Int      @default(0)
+  unitCost         Decimal  @db.Decimal(12, 2)
+  lineTotal        Decimal  @db.Decimal(12, 2)
+  createdAt        DateTime @default(now())
+
+  purchaseOrder  PurchaseOrder   @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  product        Product         @relation(fields: [productId], references: [id])
+  stockMovements StockMovement[]
+
+  @@index([purchaseOrderId])
+  @@index([productId])
+}
+
+model BoutiqueReturn {
+  id              Int              @id @default(autoincrement())
+  code            String           @unique @db.VarChar(30)
+  posOrderId      Int
+  invoiceId       Int
+  reason          String           @db.VarChar(255)
+  amount          Decimal          @db.Decimal(12, 2)
+  refundMethod    PaymentMethod
+  refundProvider  PaymentProvider?
+  refundReference String?          @db.VarChar(80)
+  processedById   Int?
+  createdAt       DateTime         @default(now())
+
+  posOrder    PosOrder             @relation(fields: [posOrderId], references: [id])
+  invoice     Invoice              @relation(fields: [invoiceId], references: [id])
+  processedBy User?                @relation("BoutiqueReturnProcessor", fields: [processedById], references: [id])
+  items       BoutiqueReturnItem[]
+
+  @@index([posOrderId, createdAt])
+  @@index([invoiceId, createdAt])
+  @@index([processedById])
+}
+
+model BoutiqueReturnItem {
+  id          Int      @id @default(autoincrement())
+  returnId    Int
+  orderItemId Int
+  productId   Int
+  quantity    Int
+  unitPrice   Decimal  @db.Decimal(12, 2)
+  createdAt   DateTime @default(now())
+
+  boutiqueReturn BoutiqueReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  orderItem      PosOrderItem   @relation(fields: [orderItemId], references: [id])
+  product        Product        @relation(fields: [productId], references: [id])
+  stockMovement  StockMovement?
+
+  @@index([orderItemId])
+  @@index([productId])
+}
+
+// -----------------------------------------------------------------------------
+// 13. TRAÇABILITÉ
+// -----------------------------------------------------------------------------
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  action    String   @db.VarChar(50) // CREATE, UPDATE, DELETE, LOGIN...
+  entity    String   @db.VarChar(50) // "Reservation", "Invoice"...
+  entityId  Int?
+  metadata  Json? // avant/après, détails
+  ipAddress String?  @db.VarChar(45)
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([entity, entityId])
+  @@index([userId, createdAt])
+}
