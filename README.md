@@ -334,3 +334,5 @@ docker/mysql/init.sql    # droits MySQL de développement
 - **Commits** au format « Conventional Commits » : `feat: ...`, `fix: ...`, `docs: ...`, `chore: ...`.
 - Une branche par fonctionnalité, fusionnée après passage de la CI (lint, build, tests).
 - Chaque règle métier importante (ex. empêcher la double réservation) a ses tests.
+
+Pour installer le projet, configurer les fichiers locaux, créer une branche et proposer une pull request, consultez le [guide de contribution](CONTRIBUTING.md).
