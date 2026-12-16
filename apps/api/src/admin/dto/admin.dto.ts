@@ -26,7 +26,10 @@ export class CreateRoleDto {
   @MaxLength(255)
   description?: string;
 
-  @ApiProperty({ type: [String], example: ['reservation:read', 'invoice:read'] })
+  @ApiProperty({
+    type: [String],
+    example: ['reservation:read', 'invoice:read'],
+  })
   @IsArray()
   @ArrayUnique()
   @IsString({ each: true })
