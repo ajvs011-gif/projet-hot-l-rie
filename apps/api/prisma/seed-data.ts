@@ -67,6 +67,7 @@ export const PERMISSIONS: Record<string, string> = {
   'user:manage': 'Gérer les utilisateurs',
   'role:manage': 'Gérer les rôles et permissions',
   'settings:manage': 'Gérer les paramètres',
+  'department:manage': 'Consulter et gérer les services de chaque branche',
 };
 
 const ALL_PERMISSIONS = Object.keys(PERMISSIONS);

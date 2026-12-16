@@ -59,6 +59,23 @@ un ajustement accepte une quantité signée. Une sortie qui ferait passer le
 stock sous zéro est refusée. Le stock initial d'un produit peut être saisi lors
 de sa création.
 
+## Administration et départements
+
+L'administration gère les rôles et permissions, les journaux d'audit ainsi que
+les paramètres des branches. Le module `departments` permet de lister, créer,
+modifier et désactiver les services (réception, maintenance, restaurant, etc.).
+Les services sont uniques par code et par nom dans une branche. La désactivation
+est logique et conserve les données. Ces routes exigent la permission
+`department:manage` et respectent la branche associée au compte.
+
+| Méthode et route | Action |
+| --- | --- |
+| `GET /departments?branchId=1&isActive=true` | Lister les services |
+| `GET /departments/:id` | Consulter un service |
+| `POST /departments` | Créer un service |
+| `PATCH /departments/:id` | Modifier un service ou son statut |
+| `DELETE /departments/:id` | Désactiver un service sans supprimer ses données |
+
 | Méthode et route                       | Action                                                        |
 | -------------------------------------- | ------------------------------------------------------------- |
 | `GET /stock/categories`                | Lister les catégories d'articles                              |

@@ -284,6 +284,24 @@ model Branch {
   commercialPartners    CommercialPartner[]
   commercialQuotes      CommercialQuote[]
   commercialCommissions CommercialCommission[]
+  departments           Department[]
+}
+
+model Department {
+  id          Int      @id @default(autoincrement())
+  branchId    Int
+  code        String   @db.VarChar(30)
+  name        String   @db.VarChar(100)
+  description String?  @db.VarChar(255)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  branch Branch @relation(fields: [branchId], references: [id])
+
+  @@unique([branchId, code])
+  @@unique([branchId, name])
+  @@index([branchId, isActive])
 }
 
 // -----------------------------------------------------------------------------

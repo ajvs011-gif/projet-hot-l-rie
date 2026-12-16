@@ -78,7 +78,10 @@ export class AdminController {
 
   @Get('audit-logs')
   @RequirePermissions('role:manage')
-  listAuditLogs(@Query() query: ListAuditLogsQueryDto, @CurrentUser() actor: AuthenticatedUser) {
+  listAuditLogs(
+    @Query() query: ListAuditLogsQueryDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
     return this.admin.listAuditLogs(query, actor);
   }
 
@@ -99,6 +102,11 @@ export class AdminController {
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    return this.admin.updateBranchSettings(branchId, dto, actor, requestMeta(req));
+    return this.admin.updateBranchSettings(
+      branchId,
+      dto,
+      actor,
+      requestMeta(req),
+    );
   }
 }
