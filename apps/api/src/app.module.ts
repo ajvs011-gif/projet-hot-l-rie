@@ -25,6 +25,7 @@ import { DocumentsModule } from './documents/documents.module';
 import { PublicBookingModule } from './public-booking/public-booking.module';
 import { CommercialModule } from './commercial/commercial.module';
 import { AdminModule } from './admin/admin.module';
+import { ChatModule } from './chat/chat.module';
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { AdminModule } from './admin/admin.module';
     PublicBookingModule,
     CommercialModule,
     AdminModule,
+    ChatModule,
   ],
   providers: [
     // L'ORDRE COMPTE : 1) limitation de débit, 2) identification, 3) permissions.

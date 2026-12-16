@@ -44,6 +44,43 @@ Le module `maintenance` gère les demandes liées à une chambre, un espace ou u
 
 Maintenance preventive : les equipements actifs avec une echeance et un intervalle sont traites automatiquement toutes les 15 minutes. POST /maintenance/preventive/generate permet aussi de lancer la generation manuellement pour une branche. Chaque echeance ne genere qu une intervention planifiee ; l echeance suivante est avancee et le technicien peut etre affecte dans le module Maintenance.
 
+## Messagerie interne
+
+Le module `chat` permet de créer des conversations directes ou des groupes, de
+lister les conversations auxquelles l'utilisateur connecté participe et de
+consulter ou envoyer des messages. Les comptes limités à une branche ne peuvent
+ouvrir une conversation qu'avec des comptes de cette branche (ou un compte
+multi-branches). Toutes les routes exigent la permission `chat:use`.
+
+| Méthode et route | Action |
+| --- | --- |
+| `GET /chat/channels?limit=50&offset=0` | Lister les conversations par activité récente |
+| `POST /chat/channels` | Créer une conversation directe ou un groupe |
+| `GET /chat/channels/:channelId/messages?limit=50&offset=0` | Consulter les messages d'une conversation |
+| `POST /chat/channels/:channelId/messages` | Envoyer un message |
+
+Exemple pour une conversation directe :
+
+```json
+{
+  "type": "DIRECT",
+  "participantIds": [2]
+}
+```
+
+Exemple pour un groupe :
+
+```json
+{
+  "type": "GROUP",
+  "name": "Équipe de nuit",
+  "participantIds": [2, 5]
+}
+```
+
+Les messages sont actuellement consultés par API REST ; le modèle ne gère pas
+encore les accusés de lecture ni les notifications en temps réel.
+
 ## Restaurant, bar et commandes POS
 
 Le module `pos` gère les points de vente, menus, commandes, cuisine et service. Une commande peut être liée à une réservation. Après service, `POST /invoices/from-pos-order/:orderId` crée sa facture : si une facture de séjour est encore en brouillon, les articles POS y sont ajoutés et son total est recalculé. Plusieurs commandes peuvent alimenter ce brouillon. Après son émission, les commandes suivantes gardent une facture POS distincte liée à la réservation.
